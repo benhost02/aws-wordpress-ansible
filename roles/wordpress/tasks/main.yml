@@ -1,0 +1,115 @@
+---
+- name: Download WP-CLI
+  ansible.builtin.get_url:
+    url: https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar
+    dest: /usr/local/bin/wp
+    mode: "0755"
+    owner: root
+    group: root
+
+- name: Download WordPress archive
+  ansible.builtin.get_url:
+    url: https://wordpress.org/latest.tar.gz
+    dest: /tmp/wordpress-latest.tar.gz
+    mode: "0644"
+
+- name: Extract WordPress to temporary directory
+  ansible.builtin.unarchive:
+    src: /tmp/wordpress-latest.tar.gz
+    dest: /tmp
+    remote_src: true
+    creates: /tmp/wordpress/wp-settings.php
+
+- name: Copy WordPress files to document root
+  ansible.builtin.copy:
+    src: /tmp/wordpress/
+    dest: "{{ wordpress_install_path }}/"
+    remote_src: true
+    owner: www-data
+    group: www-data
+    mode: preserve
+
+- name: Create wp-config.php if it does not exist
+  ansible.builtin.command:
+    argv:
+      - wp
+      - config
+      - create
+      - "--path={{ wordpress_install_path }}"
+      - "--dbname={{ wordpress_db_name }}"
+      - "--dbuser={{ wordpress_db_user }}"
+      - "--dbpass={{ wordpress_db_password }}"
+      - "--dbhost=localhost"
+      - --skip-check
+      - --force
+  args:
+    creates: "{{ wordpress_install_path }}/wp-config.php"
+  become_user: www-data
+  no_log: true
+
+- name: Add WordPress hardening and proxy-aware HTTPS configuration
+  ansible.builtin.blockinfile:
+    path: "{{ wordpress_install_path }}/wp-config.php"
+    insertafter: "/* That's all, stop editing!"
+    marker: "/* {mark} ANSIBLE MANAGED SETTINGS */"
+    block: |
+      define('DISALLOW_FILE_EDIT', true);
+      define('WP_AUTO_UPDATE_CORE', true);
+      define('WP_DEBUG', false);
+      if (isset($_SERVER['HTTP_X_FORWARDED_PROTO']) && strpos($_SERVER['HTTP_X_FORWARDED_PROTO'], 'https') !== false) {
+          $_SERVER['HTTPS'] = 'on';
+      }
+  become_user: www-data
+
+- name: Check whether WordPress is already installed
+  ansible.builtin.command:
+    argv:
+      - wp
+      - core
+      - is-installed
+      - "--path={{ wordpress_install_path }}"
+  become_user: www-data
+  register: wp_installed
+  changed_when: false
+  failed_when: false
+
+- name: Install WordPress core
+  ansible.builtin.command:
+    argv:
+      - wp
+      - core
+      - install
+      - "--path={{ wordpress_install_path }}"
+      - "--url=http://{{ wordpress_domain }}"
+      - "--title={{ wordpress_site_title }}"
+      - "--admin_user={{ wordpress_admin_user }}"
+      - "--admin_password={{ wordpress_admin_password }}"
+      - "--admin_email={{ wordpress_admin_email }}"
+      - "--locale={{ wordpress_locale }}"
+      - --skip-email
+  become_user: www-data
+  when: wp_installed.rc != 0
+  no_log: true
+
+- name: Set WordPress site URL to HTTPS when SSL is enabled
+  ansible.builtin.command:
+    argv:
+      - wp
+      - option
+      - update
+      - "{{ item.key }}"
+      - "{{ item.value }}"
+      - "--path={{ wordpress_install_path }}"
+  become_user: www-data
+  loop:
+    - { key: home, value: "https://{{ wordpress_domain }}" }
+    - { key: siteurl, value: "https://{{ wordpress_domain }}" }
+  when: enable_ssl | bool
+  changed_when: true
+
+- name: Set WordPress ownership
+  ansible.builtin.file:
+    path: "{{ wordpress_install_path }}"
+    owner: www-data
+    group: www-data
+    recurse: true

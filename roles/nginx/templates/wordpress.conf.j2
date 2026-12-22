@@ -1,0 +1,43 @@
+server {
+    listen 80;
+    listen [::]:80;
+    server_name {{ wordpress_domain }};
+    root {{ wordpress_install_path }};
+    index index.php index.html;
+    client_max_body_size {{ nginx_client_max_body_size }};
+
+    access_log /var/log/nginx/wordpress_access.log;
+    error_log /var/log/nginx/wordpress_error.log;
+
+    location / {
+        try_files $uri $uri/ /index.php?$args;
+    }
+
+    location ~ \.php$ {
+        try_files $uri =404;
+        include snippets/fastcgi-php.conf;
+        fastcgi_pass unix:/run/php/php{{ php_version }}-fpm.sock;
+    }
+
+    location ~* \.(?:jpg|jpeg|gif|png|css|js|ico|webp|svg)$ {
+        expires 30d;
+        add_header Cache-Control "public, no-transform";
+        log_not_found off;
+    }
+
+    location ~ /\. {
+        deny all;
+    }
+
+    location = /wp-config.php {
+        deny all;
+    }
+
+    location ~* ^/wp-content/uploads/.*\.php$ {
+        deny all;
+    }
+
+    location = /xmlrpc.php {
+        deny all;
+    }
+}

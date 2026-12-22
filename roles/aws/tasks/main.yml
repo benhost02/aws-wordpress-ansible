@@ -1,0 +1,104 @@
+---
+- name: Validate required AWS inputs
+  ansible.builtin.assert:
+    that:
+      - aws_vpc_id is match('^vpc-[A-Za-z0-9]+$')
+      - aws_subnet_id is match('^subnet-[A-Za-z0-9]+$')
+      - aws_ssh_allowed_cidr is match('^([0-9]{1,3}\\.){3}[0-9]{1,3}/[0-9]{1,2}$')
+    fail_msg: "Set a valid VPC, subnet and administrator SSH CIDR in group_vars/all.yml."
+
+- name: Resolve current Ubuntu 24.04 AMI through AWS SSM Parameter Store
+  ansible.builtin.set_fact:
+    ubuntu_ami_id: "{{ lookup('amazon.aws.ssm_parameter', aws_ami_ssm_parameter, region=aws_region) }}"
+
+- name: Create WordPress security group
+  amazon.aws.ec2_security_group:
+    name: "{{ aws_instance_name }}-sg"
+    description: WordPress web server; SSH restricted to administrator CIDR
+    region: "{{ aws_region }}"
+    vpc_id: "{{ aws_vpc_id }}"
+    rules:
+      - proto: tcp
+        ports: [22]
+        cidr_ip: "{{ aws_ssh_allowed_cidr }}"
+        rule_desc: SSH from administrator only
+      - proto: tcp
+        ports: [80]
+        cidr_ip: 0.0.0.0/0
+        rule_desc: HTTP
+      - proto: tcp
+        ports: [443]
+        cidr_ip: 0.0.0.0/0
+        rule_desc: HTTPS
+    rules_egress:
+      - proto: -1
+        cidr_ip: 0.0.0.0/0
+    state: present
+  register: wordpress_security_group
+
+- name: Launch or ensure EC2 instance is running
+  amazon.aws.ec2_instance:
+    name: "{{ aws_instance_name }}"
+    region: "{{ aws_region }}"
+    image_id: "{{ ubuntu_ami_id }}"
+    instance_type: "{{ aws_instance_type }}"
+    key_name: "{{ aws_key_name }}"
+    iam_instance_profile: "{{ aws_iam_instance_profile if (aws_iam_instance_profile | default('') | length > 0) else omit }}"
+    vpc_subnet_id: "{{ aws_subnet_id }}"
+    security_group: "{{ wordpress_security_group.group_id }}"
+    network:
+      assign_public_ip: true
+    volumes:
+      - device_name: /dev/sda1
+        ebs:
+          volume_size: "{{ aws_volume_size }}"
+          volume_type: "{{ aws_volume_type }}"
+          delete_on_termination: false
+          encrypted: true
+    tags:
+      Name: "{{ aws_instance_name }}"
+      Application: WordPress
+      Environment: Production
+      ManagedBy: Ansible
+    wait: true
+    state: running
+  register: ec2_instance
+
+- name: Allocate and associate Elastic IP
+  amazon.aws.ec2_eip:
+    region: "{{ aws_region }}"
+    device_id: "{{ ec2_instance.instances[0].instance_id }}"
+    in_vpc: true
+    state: present
+  register: wordpress_eip
+  when: aws_allocate_elastic_ip | bool
+
+- name: Determine public address
+  ansible.builtin.set_fact:
+    wordpress_public_ip: >-
+      {{ wordpress_eip.public_ip if (aws_allocate_elastic_ip | bool)
+         else ec2_instance.instances[0].public_ip_address }}
+
+- name: Wait for SSH
+  ansible.builtin.wait_for:
+    host: "{{ wordpress_public_ip }}"
+    port: 22
+    delay: 10
+    timeout: 360
+    state: started
+
+- name: Add instance to in-memory inventory
+  ansible.builtin.add_host:
+    name: wordpress_server
+    groups: wordpress
+    ansible_host: "{{ wordpress_public_ip }}"
+    ansible_user: ubuntu
+    ansible_python_interpreter: /usr/bin/python3
+    ansible_ssh_private_key_file: "{{ aws_private_key_path }}"
+
+- name: Show provisioned instance details
+  ansible.builtin.debug:
+    msg:
+      - "Instance ID: {{ ec2_instance.instances[0].instance_id }}"
+      - "Public IP / Elastic IP: {{ wordpress_public_ip }}"
+      - "Region: {{ aws_region }}"

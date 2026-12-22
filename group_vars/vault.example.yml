@@ -1,0 +1,6 @@
+---
+# Copy to group_vars/vault.yml, replace values, then:
+# ansible-vault encrypt group_vars/vault.yml
+mysql_root_password: "REPLACE_WITH_LONG_RANDOM_ROOT_PASSWORD"
+wordpress_db_password: "REPLACE_WITH_LONG_RANDOM_DATABASE_PASSWORD"
+wordpress_admin_password: "REPLACE_WITH_LONG_RANDOM_ADMIN_PASSWORD"

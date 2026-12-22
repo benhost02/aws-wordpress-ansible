@@ -1,0 +1,34 @@
+---
+- name: Verify WordPress deployment
+  hosts: wordpress
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Check Nginx configuration
+      ansible.builtin.command: nginx -t
+      changed_when: false
+
+    - name: Check required services
+      ansible.builtin.service_facts:
+
+    - name: Assert services are running
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.services['nginx.service'].state == 'running'
+          - ansible_facts.services['mysql.service'].state == 'running'
+          - ansible_facts.services['php8.3-fpm.service'].state == 'running'
+        fail_msg: "One or more required services are not running."
+
+    - name: Check WordPress core installation
+      ansible.builtin.command:
+        argv:
+          - wp
+          - core
+          - is-installed
+          - --path={{ wordpress_install_path }}
+      become_user: www-data
+      changed_when: false
+
+    - name: Report website endpoint
+      ansible.builtin.debug:
+        msg: "WordPress is installed. Check https://{{ wordpress_domain }} (or HTTP if TLS is disabled)."

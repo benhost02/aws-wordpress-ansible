@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+umask 077
+STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
+DEST="{{ backup_local_dir }}"
+PREFIX="s3://{{ backup_s3_bucket }}/{{ backup_s3_prefix }}"
+mkdir -p "$DEST"
+DB_FILE="$DEST/{{ wordpress_db_name }}-${STAMP}.sql.gz"
+FILES_FILE="$DEST/wordpress-files-${STAMP}.tar.gz"
+
+mysqldump --defaults-extra-file=/root/.my.cnf --single-transaction --quick "{{ wordpress_db_name }}" | gzip > "$DB_FILE"
+tar -czf "$FILES_FILE" -C "$(dirname "{{ wordpress_install_path }}")" "$(basename "{{ wordpress_install_path }}")"
+
+aws s3 cp "$DB_FILE" "$PREFIX/database/$(basename "$DB_FILE")"
+aws s3 cp "$FILES_FILE" "$PREFIX/files/$(basename "$FILES_FILE")"
+
+find "$DEST" -type f -mtime +{{ backup_retention_days }} -delete

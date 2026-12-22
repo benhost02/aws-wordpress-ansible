@@ -1,0 +1,10 @@
+---
+all:
+  children:
+    wordpress:
+      hosts:
+        wordpress_server:
+          ansible_host: REPLACE_WITH_ELASTIC_IP
+          ansible_user: ubuntu
+          ansible_ssh_private_key_file: ~/.ssh/aws-wordpress.pem
+          ansible_python_interpreter: /usr/bin/python3

@@ -1,0 +1,28 @@
+---
+- name: Provision AWS WordPress infrastructure
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../group_vars/all.yml
+    - ../group_vars/vault.yml
+  roles:
+    - aws
+
+- name: Configure WordPress server
+  hosts: wordpress
+  become: true
+  gather_facts: true
+  vars_files:
+    - ../group_vars/all.yml
+    - ../group_vars/vault.yml
+  roles:
+    - common
+    - firewall
+    - mysql
+    - php
+    - nginx
+    - wordpress
+    - ssl
+    - backups
+    - cloudwatch

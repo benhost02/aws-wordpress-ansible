@@ -1,0 +1,42 @@
+---
+- name: Install PHP-FPM and WordPress extensions
+  ansible.builtin.apt:
+    name:
+      - "php{{ php_version }}-fpm"
+      - "php{{ php_version }}-mysql"
+      - "php{{ php_version }}-curl"
+      - "php{{ php_version }}-gd"
+      - "php{{ php_version }}-mbstring"
+      - "php{{ php_version }}-xml"
+      - "php{{ php_version }}-intl"
+      - "php{{ php_version }}-zip"
+      - "php{{ php_version }}-bcmath"
+      - "php{{ php_version }}-imagick"
+      - "php{{ php_version }}-opcache"
+      - php-cli
+    state: present
+
+- name: Configure PHP-FPM production settings
+  ansible.builtin.copy:
+    dest: "/etc/php/{{ php_version }}/fpm/conf.d/99-wordpress.ini"
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      memory_limit = {{ php_memory_limit }}
+      upload_max_filesize = {{ php_upload_max_filesize }}
+      post_max_size = {{ php_post_max_size }}
+      max_execution_time = 120
+      max_input_time = 120
+      max_input_vars = 3000
+      expose_php = Off
+      display_errors = Off
+      log_errors = On
+      cgi.fix_pathinfo = 0
+  notify: Restart PHP-FPM
+
+- name: Ensure PHP-FPM is enabled and running
+  ansible.builtin.service:
+    name: "php{{ php_version }}-fpm"
+    state: started
+    enabled: true

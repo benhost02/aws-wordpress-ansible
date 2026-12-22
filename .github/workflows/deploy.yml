@@ -1,0 +1,113 @@
+name: Ansible CI and AWS WordPress deployment
+
+on:
+  pull_request:
+    paths:
+      - "**.yml"
+      - "**.yaml"
+      - "roles/**"
+      - "playbooks/**"
+      - "ansible.cfg"
+      - "requirements.yml"
+      - ".github/workflows/**"
+  push:
+    branches: [main]
+    paths:
+      - "**.yml"
+      - "**.yaml"
+      - "roles/**"
+      - "playbooks/**"
+      - "ansible.cfg"
+      - "requirements.yml"
+      - ".github/workflows/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wordpress-production
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    name: Validate Ansible
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        name: Check out repository
+      - uses: actions/setup-python@v5
+        name: Set up Python
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install Ansible dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install ansible boto3 botocore
+      - name: Install Ansible collections
+        run: ansible-galaxy collection install -r requirements.yml
+      - name: Prepare sample vault for syntax validation
+        run: cp group_vars/vault.example.yml group_vars/vault.yml
+      - name: Check playbook syntax
+        run: |
+          ansible-playbook playbooks/site.yml --syntax-check
+          ansible-playbook playbooks/verify.yml --syntax-check
+
+  deploy:
+    name: Deploy to AWS production
+    needs: validate
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        name: Check out repository
+      - uses: actions/setup-python@v5
+        name: Set up Python
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install Ansible dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install ansible boto3 botocore
+      - name: Install Ansible collections
+        run: ansible-galaxy collection install -r requirements.yml
+      - name: Configure AWS credentials using GitHub OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_TO_ASSUME }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - name: Install EC2 SSH private key
+        env:
+          EC2_SSH_PRIVATE_KEY: ${{ secrets.WORDPRESS_SSH_PRIVATE_KEY }}
+        run: |
+          install -d -m 700 "$HOME/.ssh"
+          printf '%s\n' "$EC2_SSH_PRIVATE_KEY" > "$HOME/.ssh/aws-wordpress.pem"
+          chmod 600 "$HOME/.ssh/aws-wordpress.pem"
+      - name: Provide Ansible Vault password
+        env:
+          ANSIBLE_VAULT_PASSWORD: ${{ secrets.ANSIBLE_VAULT_PASSWORD }}
+        run: |
+          test -n "$ANSIBLE_VAULT_PASSWORD"
+          printf '%s' "$ANSIBLE_VAULT_PASSWORD" > "$RUNNER_TEMP/ansible-vault-password"
+          chmod 600 "$RUNNER_TEMP/ansible-vault-password"
+      - name: Check AWS identity
+        run: aws sts get-caller-identity
+      - name: Deploy infrastructure and WordPress
+        env:
+          # Fresh GitHub-hosted runners do not have the new EC2 host key pre-trusted.
+          ANSIBLE_HOST_KEY_CHECKING: "False"
+        run: |
+          ansible-playbook playbooks/site.yml \
+            --vault-password-file "$RUNNER_TEMP/ansible-vault-password"
+      - name: Verify WordPress deployment
+        env:
+          ANSIBLE_HOST_KEY_CHECKING: "False"
+        run: |
+          ansible-playbook playbooks/verify.yml \
+            --vault-password-file "$RUNNER_TEMP/ansible-vault-password"

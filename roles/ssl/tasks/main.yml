@@ -1,0 +1,31 @@
+---
+- name: Install Certbot and Nginx plugin
+  ansible.builtin.apt:
+    name:
+      - certbot
+      - python3-certbot-nginx
+    state: present
+  when: enable_ssl | bool
+
+- name: Request or renew Let's Encrypt certificate
+  ansible.builtin.command:
+    argv:
+      - certbot
+      - --nginx
+      - --non-interactive
+      - --agree-tos
+      - --redirect
+      - --email
+      - "{{ letsencrypt_email }}"
+      - -d
+      - "{{ wordpress_domain }}"
+  args:
+    creates: "/etc/letsencrypt/live/{{ wordpress_domain }}/fullchain.pem"
+  when: enable_ssl | bool
+
+- name: Ensure Certbot renewal timer is enabled
+  ansible.builtin.service:
+    name: certbot.timer
+    state: started
+    enabled: true
+  when: enable_ssl | bool

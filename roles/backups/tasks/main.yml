@@ -1,0 +1,35 @@
+---
+- name: Install backup utilities and AWS CLI
+  ansible.builtin.apt:
+    name:
+      - awscli
+      - gzip
+    state: present
+  when: enable_s3_backups | bool
+
+- name: Create backup directory
+  ansible.builtin.file:
+    path: "{{ backup_local_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+  when: enable_s3_backups | bool
+
+- name: Install database and WordPress backup script
+  ansible.builtin.template:
+    src: backup-wordpress.sh.j2
+    dest: /usr/local/sbin/backup-wordpress
+    owner: root
+    group: root
+    mode: "0700"
+  when: enable_s3_backups | bool
+
+- name: Schedule daily S3 backup
+  ansible.builtin.cron:
+    name: WordPress database and files backup to S3
+    user: root
+    minute: "0"
+    hour: "2"
+    job: "/usr/local/sbin/backup-wordpress >> /var/log/wordpress-backup.log 2>&1"
+  when: enable_s3_backups | bool

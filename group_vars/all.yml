@@ -1,0 +1,56 @@
+---
+# AWS
+aws_region: eu-west-1
+aws_vpc_id: vpc-REPLACE_ME
+aws_subnet_id: subnet-REPLACE_ME
+aws_key_name: aws-wordpress
+aws_private_key_path: ~/.ssh/aws-wordpress.pem
+# Optional existing IAM instance profile for S3 backups / CloudWatch.
+aws_iam_instance_profile: ''
+aws_instance_type: t3.small
+aws_instance_name: wordpress-production
+aws_volume_size: 30
+aws_volume_type: gp3
+aws_ssh_allowed_cidr: 203.0.113.10/32  # Replace with your public IP/32
+
+# Ubuntu 24.04 Canonical SSM public parameter. The AMI is resolved per region.
+aws_ami_ssm_parameter: /aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id
+aws_allocate_elastic_ip: true
+
+# Site
+wordpress_domain: example.com
+wordpress_site_title: "My WordPress Website"
+wordpress_admin_user: wpadmin
+wordpress_admin_email: admin@example.com
+wordpress_install_path: /var/www/wordpress
+wordpress_locale: en_US
+wordpress_timezone: UTC
+
+# Database (encrypt this file with ansible-vault before production use)
+mysql_root_password: "CHANGE_ME_ROOT_PASSWORD"
+wordpress_db_name: wordpress
+wordpress_db_user: wordpress
+wordpress_db_password: "CHANGE_ME_LONG_RANDOM_DATABASE_PASSWORD"
+
+# PHP / Nginx
+php_version: "8.3"
+php_memory_limit: 256M
+php_upload_max_filesize: 64M
+php_post_max_size: 64M
+nginx_client_max_body_size: 64m
+
+# TLS: DNS must resolve to the Elastic IP before enabling.
+enable_ssl: false
+letsencrypt_email: admin@example.com
+
+# Backups
+enable_s3_backups: false
+backup_s3_bucket: replace-with-globally-unique-bucket
+backup_s3_prefix: wordpress
+backup_retention_days: 30
+backup_schedule: "0 2 * * *"
+backup_local_dir: /var/backups/wordpress
+
+# CloudWatch agent is optional; attach an instance role with required CloudWatch permissions.
+enable_cloudwatch_agent: false
+cloudwatch_log_group: /wordpress/nginx

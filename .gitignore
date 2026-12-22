@@ -1,0 +1,6 @@
+.venv/
+*.retry
+*.pem
+vault-password-file
+*.log
+__pycache__/
